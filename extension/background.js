@@ -3,38 +3,48 @@
 // ── Update lifecycle ───────────────────────────────────────
 //
 // onInstalled fires with reason='update' AFTER the new version is installed but
-// BEFORE the new code starts touching user data. We snapshot moments to a
-// permanent versioned key so that even if the new version's code corrupts
-// scq-moments, the pre-update state is recoverable from chrome.storage.local.
+// BEFORE the new code starts touching user data. We snapshot the user's sacred
+// stores (moments and the play log) to permanent versioned keys so that even if
+// the new version's code corrupts them, the pre-update state is recoverable
+// from chrome.storage.local. This frozen per-version copy sits alongside each
+// store's rolling backup (scq-moments-prev / scq-plays-prev): the rolling one
+// can be overwritten by the new version's first write, the frozen one cannot.
 //
 // onUpdateAvailable fires when Chrome has downloaded a new version but BEFORE
 // it applies the update. We let the SW restart naturally (Chrome decides) and
 // notify any open Sift tab so the user can reload at their own pace.
-// See docs/decisions/003-extension-update-safety.md.
+// See docs/decisions/003-extension-update-safety.md and 005-play-history-capture.md.
 
-chrome.runtime.onInstalled.addListener(async (details) => {
-  if (details.reason !== 'update') return;
-  const newVersion = chrome.runtime.getManifest().version;
-  const previousVersion = details.previousVersion;
-  console.log(`[Sift] Update detected: v${previousVersion} -> v${newVersion}`);
-
+// Freeze one store's current contents under a per-version key before the new
+// code runs. Each store is handled on its own so an empty one does not skip the
+// others. Append-only: never overwrites an existing per-version snapshot.
+async function snapshotBeforeUpdate(sourceKey, label, newVersion) {
   try {
-    const result = await chrome.storage.local.get('scq-moments');
-    const moments = result['scq-moments'];
-    if (!Array.isArray(moments) || moments.length === 0) return;
+    const result = await chrome.storage.local.get(sourceKey);
+    const data = result[sourceKey];
+    if (!Array.isArray(data) || data.length === 0) return;
 
-    const snapshotKey = `scq-moments-pre-v${newVersion}`;
+    const snapshotKey = `${sourceKey}-pre-v${newVersion}`;
     const existing = await chrome.storage.local.get(snapshotKey);
     if (existing[snapshotKey] !== undefined) {
       // Snapshot already exists for this version (rare: re-install of same version)
       console.log(`[Sift] Snapshot ${snapshotKey} already present, not overwriting`);
       return;
     }
-    await chrome.storage.local.set({ [snapshotKey]: moments });
-    console.log(`[Sift] Snapshotted ${moments.length} moments to ${snapshotKey}`);
+    await chrome.storage.local.set({ [snapshotKey]: data });
+    console.log(`[Sift] Snapshotted ${data.length} ${label} to ${snapshotKey}`);
   } catch (err) {
-    console.error('[Sift] Pre-update snapshot failed:', err);
+    console.error(`[Sift] Pre-update ${label} snapshot failed:`, err);
   }
+}
+
+chrome.runtime.onInstalled.addListener(async (details) => {
+  if (details.reason !== 'update') return;
+  const newVersion = chrome.runtime.getManifest().version;
+  console.log(`[Sift] Update detected: v${details.previousVersion} -> v${newVersion}`);
+
+  await snapshotBeforeUpdate('scq-moments', 'moments', newVersion);
+  await snapshotBeforeUpdate('scq-plays', 'plays', newVersion);
 });
 
 chrome.runtime.onUpdateAvailable.addListener((details) => {
