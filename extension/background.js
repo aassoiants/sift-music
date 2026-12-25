@@ -127,6 +127,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       sendResponse({ ok: false, error: 'UNSAFE_URL' });
       return;
     }
+    // Like/repost writes only ever use PUT or DELETE; reject anything else so the
+    // proxy can't be driven to make other verbs against the API with the token.
+    if (msg.method !== 'PUT' && msg.method !== 'DELETE') {
+      sendResponse({ ok: false, error: 'BAD_METHOD' });
+      return;
+    }
     (async () => {
       try {
         const allTabs = await chrome.tabs.query({ url: 'https://soundcloud.com/*' });

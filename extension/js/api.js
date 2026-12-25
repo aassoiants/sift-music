@@ -33,6 +33,17 @@ function isSafeApiUrl(url) {
   catch { return false; }
 }
 
+// Resolved CDN stream URLs live on sndcdn.com. Require https and an exact host
+// or subdomain match (never a substring), so the player never loads media from
+// an unexpected origin.
+function isSafeStreamUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' &&
+      (u.hostname === 'sndcdn.com' || u.hostname.endsWith('.sndcdn.com'));
+  } catch { return false; }
+}
+
 async function resolveUserId(oauthToken, clientId) {
   const cached = await chrome.storage.local.get('userId');
   if (cached.userId) return cached.userId;
@@ -240,7 +251,10 @@ export async function fetchRepostIds() {
       // Handle both { collection: [...] } and flat array responses
       const ids = Array.isArray(data) ? data : (data.collection || []);
       allIds = allIds.concat(ids);
-      url = Array.isArray(data) ? null : (data.next_href || null);
+      // Same origin gate as fetchAllLikes/fetchAllFeed: never follow a
+      // server-supplied next_href off the SoundCloud API with the OAuth token.
+      const next = Array.isArray(data) ? null : (data.next_href || null);
+      url = next && isSafeApiUrl(next) ? next : null;
     }
     console.log(`[Sift] Fetched ${allIds.length} repost IDs`);
     return allIds;
@@ -312,6 +326,11 @@ export async function getStreamUrl(track) {
   });
   if (!res.ok) throw new Error(`Stream resolve failed: ${res.status}`);
   const data = await res.json();
+
+  // Refuse to hand the player a media URL from an unexpected origin.
+  if (!isSafeStreamUrl(data.url)) {
+    throw new Error('Resolved stream URL outside expected CDN');
+  }
 
   return {
     url: data.url,
