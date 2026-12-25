@@ -67,7 +67,19 @@ chrome.action.onClicked.addListener(async () => {
 
 // ── Message handler (auth only) ────────────────────────────
 
+// Mirror of isSafeApiUrl in js/api.js (the service worker is not a module, so
+// it cannot import it). The write proxy only ever injects a fetch to this origin.
+const SC_API_ORIGIN = 'https://api-v2.soundcloud.com';
+
+function isSafeApiUrl(url) {
+  try { return new URL(url).origin === SC_API_ORIGIN; }
+  catch { return false; }
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  // Only this extension's own pages and content scripts may talk to the worker
+  if (sender.id !== chrome.runtime.id) return;
+
   // Auth: client_id captured by content script
   if (msg.type === 'CLIENT_ID_CAPTURED') {
     chrome.storage.local.set({ clientId: msg.clientId });
@@ -100,6 +112,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // (MAIN world) so the request rides real soundcloud.com origin + cookies.
   // Without this, DataDome flags extension-origin writes and 403s them.
   if (msg.type === 'SC_WRITE_REQUEST') {
+    // The injected fetch carries the OAuth token, so the target must be the SC API
+    if (!isSafeApiUrl(msg.url)) {
+      sendResponse({ ok: false, error: 'UNSAFE_URL' });
+      return;
+    }
     (async () => {
       try {
         const allTabs = await chrome.tabs.query({ url: 'https://soundcloud.com/*' });

@@ -6,3 +6,4 @@ Thumbs.db
 *.pem
 .env
 .env.*
+utilities/data/

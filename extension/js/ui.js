@@ -1,9 +1,21 @@
 // DOM rendering
 
+// Escapes all five HTML metacharacters, so the result is safe in text
+// content and inside quoted attribute values alike.
 export function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// External links only ever point at https URLs. Anything else (javascript:,
+// data:, malformed) returns '' and the caller skips the link.
+function safeHttpsUrl(url) {
+  try { return new URL(url).protocol === 'https:' ? url : ''; }
+  catch { return ''; }
 }
 
 function formatDate(isoString) {
@@ -100,12 +112,16 @@ function createTrackRow(track, index, isPlaying) {
   const repostedClass = track.reposted ? ' reposted' : '';
   const likeTitle = track.liked ? 'Liked' : 'Like';
   const repostTitle = track.reposted ? 'Reposted' : 'Repost';
+  const scUrl = safeHttpsUrl(track.permalink_url);
+  const scLinkHtml = scUrl
+    ? `<a class="track-sc-link" href="${escapeHtml(scUrl)}" target="_blank" rel="noopener" title="Open on SoundCloud" aria-label="Open on SoundCloud">
+      <svg viewBox="0 0 16 16" width="12" height="12"><path d="M1 10V7a5 5 0 0 1 9.5-1.5A3 3 0 0 1 15 8.5V10H1z" fill="currentColor"/></svg>
+    </a>`
+    : '';
 
   row.innerHTML = `
     <span class="track-num">${isPlaying ? '<span class="track-playing-icon">&#9654;</span>' : index + 1}</span>
-    <a class="track-sc-link" href="${escapeHtml(track.permalink_url)}" target="_blank" rel="noopener" title="Open on SoundCloud" aria-label="Open on SoundCloud">
-      <svg viewBox="0 0 16 16" width="12" height="12"><path d="M1 10V7a5 5 0 0 1 9.5-1.5A3 3 0 0 1 15 8.5V10H1z" fill="currentColor"/></svg>
-    </a>
+    ${scLinkHtml}
     <div class="track-info">
       <div class="track-title">${escapeHtml(track.title)}</div>
       <span class="track-artist">${escapeHtml(track.artist)}</span>
@@ -147,8 +163,9 @@ export function updatePlayerBar(track) {
 
   title.textContent = track.title;
   if (scLink) {
-    scLink.href = track.permalink_url;
-    scLink.style.display = '';
+    const scUrl = safeHttpsUrl(track.permalink_url);
+    if (scUrl) scLink.href = scUrl;
+    scLink.style.display = scUrl ? '' : 'none';
   }
 
   const sourceTag = track.source === 'feed' ? 'FEED' : 'LIKES';
