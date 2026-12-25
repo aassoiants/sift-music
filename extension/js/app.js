@@ -3,8 +3,9 @@
 import { fetchLikes, fetchFeed, clearCache, likeTrack, unlikeTrack, repostTrack, unrepostTrack, fetchRepostIds } from './api.js';
 import { generateQueue, shuffleQueue } from './queue.js';
 import { renderQueue, updatePlayerBar, updateProgress, scrollToPlaying, escapeHtml, renderMomentsTable, updateTabCounts } from './ui.js';
-import { initPlayer, loadTrack, toggle, seekTo, seekToTime, hasAudioSource } from './player.js';
+import { initPlayer, loadTrack, toggle, seekTo, seekToTime, hasAudioSource, getPlaybackSnapshot } from './player.js';
 import { initMoments, loadMoments, saveMoment, getMomentsForTrack, getAllMoments, updateMomentNote, deleteMoment, flushPendingWrites } from './moments.js';
+import { initPlayLog, loadPlayLog, notePlayStart, noteProgress, notePlayState, noteEnded, finalizeActiveSession, checkLiveness, buildPlaysExport, getPlayHealth } from './play-log.js';
 
 const STORAGE_KEY = 'scq-state';
 
@@ -174,6 +175,7 @@ function playAtIndex(index, resumeMs = 0) {
   state.currentIndex = index;
   state.resumePositionMs = 0;
   const track = state.queue[index];
+  notePlayStart(track, track.duration_ms);
   loadTrack(track, true, resumeMs / 1000);
   updatePlayerBar(track);
   updateMediaSession(track);
@@ -978,19 +980,81 @@ function dismissToast(toast) {
   setTimeout(() => toast.remove(), 200);
 }
 
+// ── Play-history capture: health indicator + export ─────────
+
+function formatRelative(iso) {
+  if (!iso) return '';
+  const diff = Date.now() - new Date(iso).getTime();
+  if (isNaN(diff)) return '';
+  const sec = Math.round(diff / 1000);
+  if (sec < 60) return 'just now';
+  const min = Math.round(sec / 60);
+  if (min < 60) return `${min} min ago`;
+  const hr = Math.round(min / 60);
+  if (hr < 24) return `${hr} hr ago`;
+  const days = Math.round(hr / 24);
+  return days === 1 ? 'yesterday' : `${days} days ago`;
+}
+
+// Surfaces capture health in the menu so a weeks-long gap is visible now, not
+// discovered at year end. See docs/decisions/005-play-history-capture.md.
+function renderCaptureHealth() {
+  const dot = document.getElementById('capture-dot');
+  const text = document.getElementById('capture-text');
+  if (!dot || !text) return;
+
+  const h = getPlayHealth();
+  dot.className = 'capture-dot';
+
+  if (h && h.observerBroken) {
+    dot.classList.add('broken');
+    text.textContent = 'Capture problem, reload Sift';
+    return;
+  }
+  if (!h || !h.lastCapturedAt) {
+    dot.classList.add('neutral');
+    text.textContent = 'Capture on, no plays logged yet';
+    return;
+  }
+  dot.classList.add('healthy');
+  text.textContent = `Last play logged ${formatRelative(h.lastCapturedAt)}`;
+}
+
+// Downloads the user's own local play history as a lossless JSON envelope.
+function exportPlayHistory() {
+  const envelope = buildPlaysExport(chrome.runtime.getManifest().version);
+  const json = JSON.stringify(envelope, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const stamp = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `sift-play-history-${stamp}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  console.log('[Sift plays] exported', { count: envelope.playCount });
+}
+
 // ── Init ────────────────────────────────────────────────────
 
 async function init() {
   // Player
   initPlayer({
-    onFinish: playNext,
+    onFinish: () => {
+      noteEnded();
+      playNext();
+    },
     onProgress: (ms, total) => {
       currentMs = ms;
       totalMs = total;
       updateProgress(ms, total);
       savePositionDebounced();
+      noteProgress(state.queue[state.currentIndex] || null, ms, total);
     },
     onPlayState: (playing) => {
+      notePlayState(playing);
       const playBtn = document.getElementById('btn-play');
       const playIcon = document.querySelector('#btn-play .btn-icon-play');
       const pauseIcon = document.querySelector('#btn-play .btn-icon-pause');
@@ -1285,6 +1349,12 @@ async function init() {
     openLikesModal();
   });
 
+  // Export play history (downloads the user's own local record as JSON)
+  document.getElementById('menu-export-plays').addEventListener('click', () => {
+    closeMenu();
+    exportPlayHistory();
+  });
+
   // Modal close button
   document.getElementById('likes-modal-close').addEventListener('click', closeLikesModal);
 
@@ -1300,6 +1370,9 @@ async function init() {
   window.addEventListener('beforeunload', () => {
     if (positionSaveTimer) clearTimeout(positionSaveTimer);
     saveState();
+    // Best-effort finalize of an in-progress play. Long listens are already
+    // checkpointed, so a killed tab loses at most one checkpoint interval.
+    finalizeActiveSession();
   });
 
   // Re-check auth when user tabs back (auto-detect login)
@@ -1316,6 +1389,21 @@ async function init() {
 
   // Load moments from storage (independent of queue)
   await loadMoments();
+
+  // Play-history capture (docs/decisions/005-play-history-capture.md). Rides the
+  // player callbacks wired above; storage errors surface as sticky toasts, same
+  // as moments. onHealthChange keeps the menu capture indicator current.
+  initPlayLog({
+    onError: (msg) => showBookmarkToastMessage(msg, { sticky: true }),
+    onExternalChange: renderCaptureHealth,
+    onHealthChange: renderCaptureHealth,
+  });
+  await loadPlayLog();
+  renderCaptureHealth();
+
+  // Liveness watchdog: reads the audio element directly (not the progress
+  // pipeline) so a broken capture observer is caught and surfaced, loudly.
+  setInterval(() => checkLiveness(getPlaybackSnapshot()), 20000);
 
   // Version stamp: detect post-update transitions for future migration logic.
   // See docs/decisions/003-extension-update-safety.md mitigation #2.

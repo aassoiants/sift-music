@@ -218,3 +218,15 @@ export function seekToTime(seconds) {
 export function hasAudioSource() {
   return audio && !!audio.src;
 }
+
+// A snapshot read straight off the <audio> element, for the play-log liveness
+// watchdog. It deliberately does NOT go through the progress-event pipeline, so
+// it can tell when that pipeline has stopped delivering while audio still plays.
+export function getPlaybackSnapshot() {
+  if (!audio) return { hasSource: false, paused: true, positionMs: 0 };
+  return {
+    hasSource: !!audio.src,
+    paused: audio.paused,
+    positionMs: Math.round((audio.currentTime || 0) * 1000),
+  };
+}
