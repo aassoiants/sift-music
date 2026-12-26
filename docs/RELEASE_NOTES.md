@@ -1,17 +1,22 @@
-# Sift v0.5.2 - Release Notes
+# Sift v0.6.0 - Release Notes
 
 **Sift: SoundCloud, Tuned to You**
 
 ---
 
-## Fixes
+## New features
 
-- **Restored Like and Repost actions.** SoundCloud's anti-bot service had started rejecting Sift's direct write requests with a 403 challenge. Sift now routes Like, Unlike, Repost, and Un-repost actions through your open SoundCloud tab so they ride your real session and clear the challenge.
+- **Play history.** Sift now keeps a private, local record of what you actually play through it: the set or track, who posted it, the time you started, and how long you listened. It is a forward record, built as you listen, so a year from now you can look back on what you played most. Export it any time as JSON from the menu. A capture line in the menu shows when the last play was logged, so a long gap is easy to spot.
 
 ## Improvements
 
-- **Clearer failure messages on Like and Repost.** Three new sticky messages tell you exactly what to do: when no SoundCloud tab is open, when Chrome's Memory Saver has unloaded your SoundCloud tab, and when SoundCloud's anti-bot pauses an action. Each replaces the previous silent red-flash on the button.
-- **Accessibility pass on the failure messages.** Screen readers now announce them. Keyboard users can dismiss with Escape. Dismiss-button contrast now passes WCAG AA. Tap target enlarged. Motion respects the system "Reduce motion" preference.
+- **No storage cap.** Sift now uses unlimited local storage, so a full year of play history and your saved moments cannot hit the browser's default limit and start failing to save.
+- **Leaner update backups.** Before each update, Sift freezes a copy of your moments and your play history so nothing is lost if a new version misbehaves. It now keeps only the two most recent frozen copies of each, instead of one for every version ever shipped.
+
+## Fixes and hardening
+
+- **Safer text and link rendering.** All text pulled from SoundCloud is escaped for every HTML character before display, and track links are followed only when they are https.
+- **Tighter API and media boundaries.** The SoundCloud OAuth token is only ever sent to api-v2.soundcloud.com across every paginated fetch, resolved audio URLs are checked to be on SoundCloud's own CDN before playback, and the background handler accepts messages only from Sift itself and only the write actions it uses.
 
 ## Install
 

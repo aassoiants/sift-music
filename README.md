@@ -40,6 +40,11 @@ When you hear something worth saving, press **B** to bookmark it. Sift saves the
 - Click any moment to jump straight to that point
 - Blue tick marks on the progress bar show where your moments are. Hover one to see the note, click to edit it, or delete it
 
+### Play history
+- Keeps a private, local record of what you play through Sift: the set or track, who posted it, when you started, and how long you listened
+- A forward record, built as you listen, so you can look back later on what you played most
+- Export it any time as JSON from the menu, and a menu line shows when the last play was logged
+
 ### Player
 - HLS streaming right in the extension. Your SoundCloud tab can stay in the background.
 - Position saved every 5 seconds and on tab close. Reopen, hit play, no wait.

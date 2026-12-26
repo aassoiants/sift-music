@@ -55,6 +55,11 @@ Moments:
 - Click any moment to jump straight to that point
 - Blue tick marks on the progress bar show where your moments are. Hover one to see the note, click to edit it, or delete it
 
+Play history:
+- Keeps a private, local record of what you play through Sift: the set or track, who posted it, when you started, and how long you listened
+- A forward record, built as you listen, so you can look back later on what you played most
+- Export it any time as JSON from the menu, and a menu line shows when the last play was logged
+
 Player:
 - HLS streaming right in the extension. Your SoundCloud tab can stay in the background.
 - Position saved every 5 seconds and on tab close. Reopen, hit play, no wait.
@@ -91,7 +96,7 @@ Entertainment
 
 ## Single purpose statement
 
-Mixes your SoundCloud likes across all years with feed tracks into one queue, and lets you bookmark moments in sets.
+Mixes your SoundCloud likes across all years with feed tracks into one queue, lets you bookmark moments in sets, and keeps a private local history of what you play.
 
 ## Permission justifications
 
@@ -101,7 +106,11 @@ Required to read the user's existing SoundCloud OAuth token for API authenticati
 
 ### storage
 
-Stores the user's queue, playback position, settings (ratio, duration filter), cached track data, moments (timestamps and notes the user wrote when bookmarking moments in sets), and rolling and per-update moment backups for data-loss recovery. All in the browser, never transmitted.
+Stores the user's queue, playback position, settings (ratio, duration filter), cached track data, moments (timestamps and notes the user wrote when bookmarking moments in sets), the local play-history log (what the user played, when, and for how long), and rolling and per-update backups of both the moments and the play log for data-loss recovery. All in the browser, never transmitted.
+
+### unlimitedStorage
+
+Removes the browser's default local-storage limit so the user's play history and moments can grow across a full year of listening without hitting the cap and failing to save. The data stays local to the browser and is never transmitted.
 
 ### scripting
 

@@ -15,9 +15,40 @@
 // notify any open Sift tab so the user can reload at their own pace.
 // See docs/decisions/003-extension-update-safety.md and 005-play-history-capture.md.
 
+// Compare two "major.minor.patch" strings numerically, newest first, so that
+// v0.10.0 sorts ahead of v0.6.0 (a plain string sort gets that wrong).
+function compareVersionsDesc(a, b) {
+  const pa = String(a).split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b).split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    const diff = (pb[i] || 0) - (pa[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+// Keep only the newest `keep` per-version snapshots for one store, so the frozen
+// copies do not accumulate one-per-release forever.
+async function prunePreVersionSnapshots(sourceKey, keep) {
+  const prefix = `${sourceKey}-pre-v`;
+  const keys = chrome.storage.local.getKeys
+    ? await chrome.storage.local.getKeys()
+    : Object.keys(await chrome.storage.local.get(null));
+  const snapshots = keys.filter((k) => k.startsWith(prefix));
+  if (snapshots.length <= keep) return;
+  const ordered = snapshots.sort((a, b) =>
+    compareVersionsDesc(a.slice(prefix.length), b.slice(prefix.length)));
+  const toRemove = ordered.slice(keep);
+  if (toRemove.length > 0) {
+    await chrome.storage.local.remove(toRemove);
+    console.log(`[Sift] Pruned ${toRemove.length} old ${sourceKey} snapshot(s)`);
+  }
+}
+
 // Freeze one store's current contents under a per-version key before the new
-// code runs. Each store is handled on its own so an empty one does not skip the
-// others. Append-only: never overwrites an existing per-version snapshot.
+// code runs, then prune so only the newest two per-version snapshots survive.
+// Each store is handled on its own so an empty one does not skip the others.
+// The current version's snapshot is never overwritten.
 async function snapshotBeforeUpdate(sourceKey, label, newVersion) {
   try {
     const result = await chrome.storage.local.get(sourceKey);
@@ -33,6 +64,7 @@ async function snapshotBeforeUpdate(sourceKey, label, newVersion) {
     }
     await chrome.storage.local.set({ [snapshotKey]: data });
     console.log(`[Sift] Snapshotted ${data.length} ${label} to ${snapshotKey}`);
+    await prunePreVersionSnapshots(sourceKey, 2);
   } catch (err) {
     console.error(`[Sift] Pre-update ${label} snapshot failed:`, err);
   }
